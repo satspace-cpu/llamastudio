@@ -1155,6 +1155,8 @@ public class App : Application
 			classicDesktopStyleApplicationLifetime.Exit += delegate
 			{
 				IsShuttingDown = true;
+				// r132: persist the last partial token-stats window before we die.
+				try { LlamaStudio.Infrastructure.Llama.TokenStatsStore.Instance.Flush(); } catch { }
 				try
 				{
 					// Stop the network stream while preserving .part files for the next launch.
@@ -1296,7 +1298,9 @@ public class App : Application
 					EnabledSslProtocols = (SslProtocols.Tls12 | SslProtocols.Tls13)
 				},
 				PooledConnectionLifetime = TimeSpan.FromMinutes(5.0),
-				MaxConnectionsPerServer = 4
+				// r135: было 4 — резало многопоточную докачку HF (параллельные
+				// Range-потоки одного файла упирались в потолок пула соединений).
+				MaxConnectionsPerServer = 16
 			});
 			httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("LlamaStudio/1.0");
 			// r65b: timeout задаётся ОДИН раз при регистрации. Сеттеры .Timeout в сервисах

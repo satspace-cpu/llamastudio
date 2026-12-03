@@ -103,6 +103,7 @@ public sealed class MultiGpuMonitoringControl : UserControl
 			{
 				AddBar(metrics, _viewModel.GpuMemTempLabel, Math.Min(100, gpu.MemoryTemperatureCelsius / 110 * 100), $"{gpu.MemoryTemperatureCelsius:F0} C", Brush("#EF4444"));
 			}
+
 			AddBar(metrics, _viewModel.FanLabel, gpu.FanSpeed, $"{gpu.FanSpeed}%", Brush("#06B6D4"));
 			metrics.Children.Add(new TextBlock { Text = $"{_viewModel.ClockLabel} {gpu.ClockMhz} MHz   {_viewModel.ComputeCapabilityLabel} {gpu.ComputeCapability:F1}", FontSize = 11 });
 			_content.Children.Add(new Border { Padding = new Thickness(12), Child = metrics, HorizontalAlignment = HorizontalAlignment.Stretch, Background = ThemeBrushes.Get("GpuMonitorBackground", "#17142B"), BorderBrush = ThemeBrushes.Get("ThemeBorder", "#3A4352"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7) });
@@ -122,6 +123,7 @@ public sealed class MultiGpuMonitoringControl : UserControl
 		block.Children.Add(new ProgressBar { Value = Math.Max(0, Math.Min(100, value)), Maximum = 100, Height = 9, Foreground = color, HorizontalAlignment = HorizontalAlignment.Stretch });
 		panel.Children.Add(block);
 	}
+
 
 	private static SolidColorBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 }

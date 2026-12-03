@@ -637,6 +637,7 @@ public class DashboardViewModel : ObservableObject, IDisposable
 
 	public string GpuTempLabel => _loc.T("dash.gpu_temperature");
 
+
 	public string GpuMemTempLabel => _loc.T("dash.mem_temperature");
 
 	public bool ServerStopped => ServerStatus.State == ServerState.Stopped;
@@ -1808,6 +1809,8 @@ public class DashboardViewModel : ObservableObject, IDisposable
 			{
 				serverProfile.Port = _settings.DefaultPort;
 			}
+			// r131: (re)assert this profile's GPU power limits on every start.
+			AutoApplyPowerLimits(serverProfile, force: true);
 			await _serverManager.StartAsync(serverProfile);
 		}
 	}
@@ -1828,6 +1831,65 @@ public class DashboardViewModel : ObservableObject, IDisposable
 	}
 	// r94: used by the GpuPowerLimitControl after a successful apply.
 	public Task<string> SaveProfileAsync(ServerProfile profile) => _profileManager.SaveProfileAsync(profile);
+
+	// ─── r131: auto-apply of per-profile GPU power limits ───
+	/// <summary>Id of the profile whose limits were last pushed to the cards.</summary>
+	private string? _powerAppliedProfileId;
+
+	/// <summary>1 while a background apply runs (re-entrancy guard).</summary>
+	private int _powerApplyBusy;
+
+	/// <summary>
+	/// r131: fire-and-forget apply of the profile's saved power limits — runs
+	/// when a profile becomes current (startup restore / switch) and with
+	/// force=true on every server start (the driver may have reset the limits
+	/// after a reboot). Never throws, never blocks the UI.
+	/// </summary>
+	private void AutoApplyPowerLimits(ServerProfile? profile, bool force)
+	{
+		try
+		{
+			if (profile?.GpuPowerLimits == null || profile.GpuPowerLimits.Count == 0)
+			{
+				return;
+			}
+			string profileId = profile.Id.ToString();
+			if (!force && string.Equals(_powerAppliedProfileId, profileId, StringComparison.Ordinal))
+			{
+				return; // same cards already set
+			}
+			_powerAppliedProfileId = profileId;
+			if (System.Threading.Interlocked.Exchange(ref _powerApplyBusy, 1) == 1)
+			{
+				return;
+			}
+			var snapshot = new Dictionary<string, string>(profile.GpuPowerLimits, StringComparer.OrdinalIgnoreCase);
+			string profileName = profile.Name;
+			_ = Task.Run(async () =>
+			{
+				try
+				{
+					string summary = await LlamaStudio.Infrastructure.Llama.GpuPowerLimitManager.ApplyProfileLimitsAsync(snapshot).ConfigureAwait(false);
+					if (!string.IsNullOrWhiteSpace(summary))
+					{
+						_log.Information("GPU power (profile \"" + profileName + "\"): " + summary, "App");
+					}
+				}
+				catch (Exception ex)
+				{
+					_log.Warning("GPU power auto-apply failed: " + ex.Message, "App");
+				}
+				finally
+				{
+					System.Threading.Interlocked.Exchange(ref _powerApplyBusy, 0);
+				}
+			});
+		}
+		catch
+		{
+			// auto-apply must never break profile switching
+		}
+	}
 
 	[RelayCommand]
 	private async Task StopServerAsync()
@@ -2423,6 +2485,8 @@ public class DashboardViewModel : ObservableObject, IDisposable
 			{
 				_profileManager.NotifyProfileChanged(value.Id.ToString());
 			}
+			// r131: switch the cards over to this profile's remembered limits.
+			AutoApplyPowerLimits(value, force: false);
 		}
 		RaiseProfileProps();
 	}

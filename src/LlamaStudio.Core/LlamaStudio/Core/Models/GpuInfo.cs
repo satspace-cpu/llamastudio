@@ -26,6 +26,7 @@ public class GpuInfo
 
 	public double MemoryTemperatureCelsius { get; set; }
 
+
 	public double GpuUtilization { get; set; }
 
 	public double MemoryUsedGb { get; set; }

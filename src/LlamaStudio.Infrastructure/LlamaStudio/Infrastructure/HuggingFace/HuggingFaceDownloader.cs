@@ -666,6 +666,16 @@ public class HuggingFaceDownloader : IHuggingFaceDownloader
 
 	private async Task<long> DownloadResumableAsync(string url, string tempPath, long expectedSize, CancellationToken cancellationToken, Action<long, long> progress)
 	{
+		// r135: многопоточная докачка (Range-чанки + манифест .part.jobs). Порт
+		// фиксов VllmStudio r135: одно TCP-соединение до HF-CDN тянет 2–5 МБ/с
+		// при тарифе 500 Мбит; файл >= 32 MiB режется на параллельные чанки.
+		// Мелкие файлы/серверы без Accept-Ranges — прежний однопоточный путь.
+		long? parallelResult = await TryDownloadParallelAsync(url, tempPath, expectedSize, cancellationToken, progress).ConfigureAwait(false);
+		if (parallelResult.HasValue)
+		{
+			return parallelResult.Value;
+		}
+
 		long offset = File.Exists(tempPath) ? new FileInfo(tempPath).Length : 0L;
 		using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, url);
 		if (offset > 0)
@@ -698,6 +708,293 @@ public class HuggingFaceDownloader : IHuggingFaceDownloader
 		}
 		await fileStream.FlushAsync(cancellationToken);
 		return downloaded;
+	}
+
+	// ═══ r135: параллельная докачка диапазонами ═══
+
+	private sealed class ChunkJob
+	{
+		public int Index;
+		public long Start;
+		public long Length;
+		public long Done;
+		public bool Finished;
+	}
+
+	private readonly SemaphoreSlim _manifestGate = new(1, 1);
+
+	private const long ParallelMinBytes = 32L * 1024 * 1024; // порог распараллеливания
+	private const int ParallelDefaultWorkers = 6;
+	private const int ParallelMaxWorkers = 16;
+
+	private static int ParallelWorkersSetting()
+	{
+		string? raw = Environment.GetEnvironmentVariable("LLAMASTUDIO_HF_WORKERS");
+		if (int.TryParse(raw, out int v) && v >= 1)
+		{
+			return Math.Min(v, ParallelMaxWorkers);
+		}
+		return ParallelDefaultWorkers;
+	}
+
+	/// null — параллельный путь неприменим, идём однопоточно. Иначе — скачанные байты.
+	private async Task<long?> TryDownloadParallelAsync(string url, string tempPath, long expectedSize, CancellationToken ct, Action<long, long> progress)
+	{
+		string manifestPath = tempPath + ".jobs";
+		bool hasManifest = File.Exists(manifestPath);
+		bool partExists = File.Exists(tempPath);
+		long partLength = partExists ? new FileInfo(tempPath).Length : 0L;
+
+		long total = expectedSize;
+		bool rangeSupported = false;
+
+		if (total > 0 || hasManifest)
+		{
+			// одна проба Range: поддерживает ли CDN 206 (и заодно точная длина)
+			try
+			{
+				using HttpRequestMessage probe = new HttpRequestMessage(HttpMethod.Get, url);
+				probe.Headers.Range = new RangeHeaderValue(0, 0);
+				using HttpResponseMessage pr = await _http.SendAsync(probe, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				if (pr.StatusCode == HttpStatusCode.PartialContent)
+				{
+					rangeSupported = true;
+					if (pr.Content.Headers.ContentRange?.HasLength == true)
+					{
+						long probed = pr.Content.Headers.ContentRange.Length.Value;
+						if (probed > 0)
+						{
+							if (total > 0 && total != probed)
+							{
+								_log.Information($"HF size drift {total}→{probed}, trusting remote", "HuggingFace");
+							}
+							total = probed;
+						}
+					}
+				}
+			}
+			catch (OperationCanceledException) { throw; }
+			catch { }
+		}
+
+		if (!rangeSupported || total < ParallelMinBytes)
+		{
+			return null;
+		}
+
+		int workers = ParallelWorkersSetting();
+		long minChunk = 8L * 1024 * 1024;
+		while (workers > 1 && total / workers < minChunk)
+		{
+			workers--;
+		}
+		if (workers < 2)
+		{
+			return null;
+		}
+
+		List<ChunkJob> jobs = null!;
+		if (hasManifest)
+		{
+			jobs = await LoadManifestAsync(manifestPath, total).ConfigureAwait(false);
+			if (jobs == null || jobs.Count < 2)
+			{
+				// битый/чужой манифест — начинаем план заново
+				jobs = null!;
+				try { File.Delete(manifestPath); } catch { }
+			}
+		}
+		if (jobs == null || jobs.Count == 0)
+		{
+			jobs = BuildPlan(total, workers);
+			if (partLength > 0 && partLength < total)
+			{
+				// старый целительный префикс (до-параллельная докачка) — считаем
+				// префиксом байтов в порядке чанков: валидны только contiguous.
+				foreach (ChunkJob j2 in jobs)
+				{
+					j2.Done = Math.Clamp(partLength - j2.Start, 0L, j2.Length);
+					j2.Finished = j2.Done >= j2.Length;
+				}
+			}
+			else if (partLength == total && partExists)
+			{
+				// sparse-файл от прежнего параллельного забега без манифеста —
+				// дыры недоказуемы, сбрасываем.
+				try { File.Delete(tempPath); } catch { }
+			}
+			await SaveManifestAsync(manifestPath, total, jobs).ConfigureAwait(false);
+			// sparse: выставляем длину заранее, чанки пишут seek-записями
+			using (FileStream init = new FileStream(tempPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite))
+			{
+				init.SetLength(total);
+			}
+		}
+		else
+		{
+			using (FileStream init = new FileStream(tempPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite))
+			{
+				if (init.Length != total) init.SetLength(total);
+			}
+		}
+
+		long done0 = jobs.Sum(j => j.Done);
+		progress(done0, total);
+		_log.Information($"HF parallel download: {total / 1024 / 1024} MiB в {jobs.Count} потоков", "HuggingFace");
+
+		// единый снапшот прогресса: каждый воркер вносит СВОЙ вклад, при
+		// пересечении потока-возврата (retreat на новый GET) вклад уменьшается —
+		// сумма всегда точна и на resume (done0 уже включает чужие части).
+		long[] perWorker = new long[jobs.Count];
+		for (int pi = 0; pi < jobs.Count; pi++)
+		{
+			perWorker[pi] = jobs[pi].Done;
+		}
+		object sumGate = new object();
+		DateTime lastEmit = DateTime.MinValue;
+
+		Task[] chunkTasks = jobs.Select((j, wi) => Task.Run(async delegate
+			{
+				if (j.Finished)
+				{
+					return;
+				}
+				DateTime lastPersist = DateTime.UtcNow;
+				while (j.Done < j.Length && !ct.IsCancellationRequested)
+				{
+					using HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url);
+					req.Headers.Range = new RangeHeaderValue(j.Start + j.Done, j.Start + j.Length - 1);
+					using HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+					if (resp.StatusCode != HttpStatusCode.PartialContent)
+					{
+						resp.EnsureSuccessStatusCode();
+						if (j.Done > 0)
+						{
+							throw new HttpRequestException("Range support vanished mid-download");
+						}
+					}
+					await using Stream s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+					await using FileStream fs = new FileStream(tempPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 131072, useAsync: true);
+					// r135: позиционирование через Seek — по одному потоку на воркер,
+					// конкурентной записи в один FileStream нет.
+					fs.Seek(j.Start + j.Done, SeekOrigin.Begin);
+					byte[] buf = new byte[131072];
+					while (true)
+					{
+						int n = await s.ReadAsync(buf, ct).ConfigureAwait(false);
+						if (n <= 0)
+						{
+							break;
+						}
+						await fs.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+						j.Done += n;
+						lock (sumGate)
+						{
+							perWorker[wi] = j.Done;
+						}
+						DateTime nowT = DateTime.UtcNow;
+						if ((nowT - lastEmit).TotalMilliseconds >= 200)
+						{
+							long snap;
+							lock (sumGate) { snap = perWorker.Sum(); }
+							lastEmit = nowT;
+							progress(snap, total);
+						}
+						if ((nowT - lastPersist).TotalSeconds >= 2)
+						{
+							await SaveManifestAsync(manifestPath, total, jobs).ConfigureAwait(false);
+							lastPersist = nowT;
+						}
+					}
+				}
+				if (j.Done >= j.Length)
+				{
+					j.Finished = true;
+				}
+				await SaveManifestAsync(manifestPath, total, jobs).ConfigureAwait(false);
+			}, CancellationToken.None)).ToArray();
+
+		try
+		{
+			await Task.WhenAll(chunkTasks).ConfigureAwait(false);
+		}
+		catch (OperationCanceledException)
+		{
+			await SaveManifestAsync(manifestPath, total, jobs).ConfigureAwait(false);
+			throw;
+		}
+		catch (Exception ex)
+		{
+			await SaveManifestAsync(manifestPath, total, jobs).ConfigureAwait(false);
+			_log.Warning("HF parallel chunk failed (" + ex.Message + "), .part+.jobs сохранены для докачки", "HuggingFace");
+			throw;
+		}
+
+		try { File.Delete(manifestPath); } catch { }
+		progress(total, total);
+		return total;
+	}
+
+	private static List<ChunkJob> BuildPlan(long total, int workers)
+	{
+		List<ChunkJob> list = new List<ChunkJob>();
+		long chunk = (total + workers - 1) / workers;
+		chunk = Math.Max(chunk, 1L);
+		chunk = (chunk + 65535) & ~65535L; // ровные блоки
+		long start = 0L;
+		int i = 0;
+		while (start < total)
+		{
+			long len = Math.Min(chunk, total - start);
+			list.Add(new ChunkJob { Index = i++, Start = start, Length = len });
+			start += len;
+		}
+		return list;
+	}
+
+	private async Task SaveManifestAsync(string manifestPath, long total, List<ChunkJob> jobs)
+	{
+		await _manifestGate.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			System.Text.StringBuilder sb = new System.Text.StringBuilder();
+			sb.Append('P').Append(' ').Append(total).Append('\n');
+			foreach (ChunkJob j in jobs)
+			{
+				sb.Append('S').Append(' ').Append(j.Index).Append(' ').Append(j.Start).Append(' ')
+				  .Append(j.Length).Append(' ').Append(j.Done).Append(' ').Append(j.Finished ? 1 : 0).Append('\n');
+			}
+			string tmp = manifestPath + ".tmp";
+			await File.WriteAllTextAsync(tmp, sb.ToString()).ConfigureAwait(false);
+			File.Move(tmp, manifestPath, overwrite: true);
+		}
+		catch { }
+		finally { _manifestGate.Release(); }
+	}
+
+	private async Task<List<ChunkJob>?> LoadManifestAsync(string manifestPath, long total)
+	{
+		try
+		{
+			string[] lines = await File.ReadAllLinesAsync(manifestPath).ConfigureAwait(false);
+			List<ChunkJob> jobs = new List<ChunkJob>();
+			foreach (string line in lines)
+			{
+				string[] f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+				if (f.Length == 6 && f[0] == "S"
+				    && int.TryParse(f[1], out int idx) && long.TryParse(f[2], out long st)
+				    && long.TryParse(f[3], out long len) && long.TryParse(f[4], out long done))
+				{
+					if (st < 0 || len <= 0 || st + len > total + 1 || done < 0 || done > len)
+					{
+						return null;
+					}
+					jobs.Add(new ChunkJob { Index = idx, Start = st, Length = len, Done = done, Finished = f[5] == "1" || done >= len });
+				}
+			}
+			return jobs.Count >= 2 ? jobs : null;
+		}
+		catch { return null; }
 	}
 
 	public string GetCacheDirectory()

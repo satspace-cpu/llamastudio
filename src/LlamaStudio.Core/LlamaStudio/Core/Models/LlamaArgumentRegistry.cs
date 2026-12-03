@@ -65,7 +65,7 @@ public static class LlamaArgumentRegistry
 	{
 		_all = new List<ArgDefinition>();
 		_byFlag = new Dictionary<string, ArgDefinition>(StringComparer.OrdinalIgnoreCase);
-		ArgDefinition[] array = new ArgDefinition[218]
+		ArgDefinition[] array = new ArgDefinition[348]
 		{
 			new ArgDefinition
 			{
@@ -1312,14 +1312,14 @@ public static class LlamaArgumentRegistry
 			},
 			new ArgDefinition
 			{
-				PrimaryFlag = "--embedding-gemma-default",
+				PrimaryFlag = "--embd-gemma-default",
 				DescriptionEn = "Use EmbeddingGemma model by default (may download weights)",
 				DescriptionRu = "Использовать модель EmbeddingGemma по умолчанию (может скачать веса)",
 				Category = Category.Server
 			},
 			new ArgDefinition
 			{
-				PrimaryFlag = "--embedding-normalize",
+				PrimaryFlag = "--embd-normalize",
 				DescriptionEn = "Embedding normalization (-1=no, 0=max abs int16, 1=taxicab, 2=euclidean, >2=p-norm)",
 				DescriptionRu = "Нормализация эмбеддингов (-1=нет, 0=max abs int16, 1=taxicab, 2=евклидова, >2=p-норма)",
 				DefaultValue = "2",
@@ -1327,7 +1327,7 @@ public static class LlamaArgumentRegistry
 			},
 			new ArgDefinition
 			{
-				PrimaryFlag = "--fim-qwen-1-default",
+				PrimaryFlag = "--fim-qwen-1",
 				DescriptionEn = "Use default Qwen 2.5 Coder 1.5B (may download from internet)",
 				DescriptionRu = "Использовать Qwen 2.5 Coder 1.5B по умолчанию (может скачать веса)",
 				Category = Category.Server
@@ -1737,6 +1737,1108 @@ public static class LlamaArgumentRegistry
 				PrimaryFlag = "--enable-multi-instance",
 				DescriptionEn = "Enable multi-instance server management",
 				DescriptionRu = "Включить управление несколькими экземплярами сервера",
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--load-mode",
+				DescriptionEn = "Model loading mode: auto, none, mmap, mlock, mmap+mlock",
+				DescriptionRu = "Режим загрузки модели: auto, none, mmap, mlock, mmap+mlock",
+				DefaultValue = "auto",
+				AllowedValues = new string[] { "auto", "none", "mmap", "mlock", "mmap+mlock" },
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--lazy-mode",
+				DescriptionEn = "On-demand reading of certain tensors (e.g. per-layer embeddings): auto, on, off",
+				DescriptionRu = "Ленивое чтение части тензоров (например per-layer embeddings): auto, on, off",
+				DefaultValue = "auto",
+				AllowedValues = new string[] { "auto", "on", "off" },
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--prio-batch",
+				DescriptionEn = "Priority for batch/prompt processing threads (0-3)",
+				DescriptionRu = "Приоритет потоков обработки пакета (0-3)",
+				DefaultValue = "0",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--poll-batch",
+				DescriptionEn = "Use polling to wait for batch work (0/1)",
+				DescriptionRu = "Использовать polling при ожидании работы пакета (0/1)",
+				DefaultValue = "same as --poll",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cpu-mask-batch",
+				DescriptionEn = "CPU affinity mask for batch processing (hex)",
+				DescriptionRu = "Маска привязки CPU для обработки пакета (hex)",
+				DefaultValue = "same as --cpu-mask",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cpu-range-batch",
+				DescriptionEn = "CPU range for batch processing (lo-hi)",
+				DescriptionRu = "Диапазон CPU для обработки пакета (lo-hi)",
+				DefaultValue = "same as --cpu-range",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cpu-strict-batch",
+				DescriptionEn = "Use strict CPU placement for batch processing (0/1)",
+				DescriptionRu = "Строгое размещение на CPU для пакетной обработки (0/1)",
+				DefaultValue = "same as --cpu-strict",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--n-cpu-ffn",
+				DescriptionEn = "Keep FFN weights of N layers on CPU",
+				DescriptionRu = "Держать веса FFN у N слоёв на CPU",
+				DefaultValue = "0",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cpu-moe",
+				DescriptionEn = "Keep all MoE expert weights on CPU",
+				DescriptionRu = "Держать все веса MoE-экспертов на CPU",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--moe-cache-mib",
+				DescriptionEn = "Size of the MoE weight cache on CPU, MiB",
+				DescriptionRu = "Размер кэша весов MoE на CPU, МиБ",
+				DefaultValue = "0",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--moe-cache-cpu-share",
+				DescriptionEn = "Share of MoE cache allowed to live in CPU RAM (0..1)",
+				DescriptionRu = "Доля кэша MoE, разрешённая в RAM CPU (0..1)",
+				DefaultValue = "0",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--override-tensor-scaled",
+				DescriptionEn = "Per-tensor override with scale, e.g. blk\\.\\d+\\.ffn_up=CPU",
+				DescriptionRu = "Переопределение тензоров с масштабом, напр. blk\\.\\d+\\.ffn_up=CPU",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--kv-unified",
+				DescriptionEn = "Use one unified KV cache buffer for all sequences",
+				DescriptionRu = "Единый буфер KV-кэша для всех последовательностей",
+				DefaultValue = "auto",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--kv-unified-per-slot",
+				DescriptionEn = "Unified KV buffer per slot (isolation between slots)",
+				DescriptionRu = "Единый буфер KV на слот (изоляция слотов)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-kv-unified",
+				DescriptionEn = "Disable unified KV cache (per-sequence buffers)",
+				DescriptionRu = "Отключить единый KV-кэш (буфер на последовательность)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--sleep-idle-seconds",
+				DescriptionEn = "Idle seconds before the server unloads the model (0 = never)",
+				DescriptionRu = "Секунд простоя до выгрузки модели сервером (0 = никогда)",
+				DefaultValue = "-1",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--warmup",
+				DescriptionEn = "Run a warmup pass after loading the model",
+				DescriptionRu = "Прогрев после загрузки модели (по умолчанию включён)",
+				DefaultValue = "true",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-warmup",
+				DescriptionEn = "Skip the warmup pass after loading",
+				DescriptionRu = "Пропустить прогрев после загрузки",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ple",
+				DescriptionEn = "Enable Per-Layer Embeddings handling (models with PLE tables)",
+				DescriptionRu = "Включить обработку Per-Layer Embeddings (модели с PLE-таблицами)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--shard",
+				DescriptionEn = "Shard the model across devices instead of splitting layers",
+				DescriptionRu = "Шардировать модель по устройствам вместо деления по слоям",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reasoning-format",
+				DescriptionEn = "Reasoning output format: none, deepseek, deepseek-legacy, auto",
+				DescriptionRu = "Формат вывода рассуждений: none, deepseek, deepseek-legacy, auto",
+				DefaultValue = "auto",
+				AllowedValues = new string[] { "none", "deepseek", "deepseek-legacy", "auto" },
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reasoning-effort",
+				DescriptionEn = "Reasoning effort hint passed to the model: low, medium, high",
+				DescriptionRu = "Подсказка «усилие рассуждения» для модели: low, medium, high",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reasoning-budget-message",
+				DescriptionEn = "Message injected when the reasoning budget is exhausted",
+				DescriptionRu = "Сообщение, вставляемое при исчерпании бюджета рассуждений",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reasoning-preserve",
+				DescriptionEn = "Keep reasoning content in the conversation history",
+				DescriptionRu = "Сохранять рассуждения в истории диалога",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-reasoning-preserve",
+				DescriptionEn = "Drop reasoning content after each turn (default)",
+				DescriptionRu = "Отбрасывать рассуждения после хода (по умолчанию)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--skip-chat-parsing",
+				DescriptionEn = "Skip chat template parsing, treat input as plain text",
+				DescriptionRu = "Не разбирать chat-шаблон, считать вход обычным текстом",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-skip-chat-parsing",
+				DescriptionEn = "Force chat template parsing (default)",
+				DescriptionRu = "Принудительно разбирать chat-шаблон (по умолчанию)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--tools",
+				DescriptionEn = "Enable the tools (function calling) endpoint",
+				DescriptionRu = "Включить endpoint инструментов (function calling)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--tools-runtime",
+				DescriptionEn = "Runtime used to execute tool calls: python, node, ...",
+				DescriptionRu = "Среда исполнения вызовов инструментов: python, node, ...",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--allow-unauthenticated-tools",
+				DescriptionEn = "Allow tool calls without an API key (dangerous on open networks)",
+				DescriptionRu = "Разрешить вызовы инструментов без API-ключа (опасно в открытой сети)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--mcp-servers-json",
+				DescriptionEn = "Inline JSON with MCP servers for the agent/tools runtime",
+				DescriptionRu = "JSON с MCP-серверами для агента/инструментов (inline)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--mcp-servers-config",
+				DescriptionEn = "Path to a JSON file with MCP servers",
+				DescriptionRu = "Путь к JSON-файлу с MCP-серверами",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--agent",
+				DescriptionEn = "Enable the built-in agent (tool-calling loop)",
+				DescriptionRu = "Включить встроенного агента (цикл вызова инструментов)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-agent",
+				DescriptionEn = "Disable the built-in agent",
+				DescriptionRu = "Отключить встроенного агента",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ui-agent",
+				DescriptionEn = "Enable the agent control in the built-in web UI",
+				DescriptionRu = "Включить управление агентом во встроенном веб-интерфейсе",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ui-config",
+				DescriptionEn = "Inline JSON with web UI configuration",
+				DescriptionRu = "JSON-конфигурация веб-интерфейса (inline)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ui-config-file",
+				DescriptionEn = "Path to a JSON file with web UI configuration",
+				DescriptionRu = "Путь к JSON-файлу конфигурации веб-интерфейса",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ui-mcp-proxy",
+				DescriptionEn = "Route web UI MCP requests through the server",
+				DescriptionRu = "Проксировать MCP-запросы веб-интерфейса через сервер",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ui-mcp-proxy-allow-private-urls",
+				DescriptionEn = "Allow the MCP proxy to reach private/LAN URLs",
+				DescriptionRu = "Разрешить MCP-прокси доступ к приватным адресам (LAN)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--media-allow-private-urls",
+				DescriptionEn = "Allow media (image/audio/video) URLs pointing to private networks",
+				DescriptionRu = "Разрешить медиа-URL из приватных сетей",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--rerank",
+				DescriptionEn = "Enable the reranking endpoint",
+				DescriptionRu = "Включить endpoint реранжирования",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reranking",
+				DescriptionEn = "Enable the reranking endpoint (long form)",
+				DescriptionRu = "Включить endpoint реранжирования (длинная форма)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ssl-key-file",
+				DescriptionEn = "Path to the TLS private key for HTTPS",
+				DescriptionRu = "Путь к приватному ключу TLS для HTTPS",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--ssl-cert-file",
+				DescriptionEn = "Path to the TLS certificate for HTTPS",
+				DescriptionRu = "Путь к сертификату TLS для HTTPS",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--reuse-port",
+				DescriptionEn = "Allow several servers to bind the same port (SO_REUSEPORT)",
+				DescriptionRu = "Разрешить нескольким серверам один порт (SO_REUSEPORT)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cors-origins",
+				DescriptionEn = "Allowed CORS origins (comma separated)",
+				DescriptionRu = "Разрешённые источники CORS (через запятую)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cors-methods",
+				DescriptionEn = "Allowed CORS methods",
+				DescriptionRu = "Разрешённые методы CORS",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cors-headers",
+				DescriptionEn = "Allowed CORS headers",
+				DescriptionRu = "Разрешённые заголовки CORS",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cors-credentials",
+				DescriptionEn = "Allow CORS credentials",
+				DescriptionRu = "Разрешить передачу учётных данных CORS",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-cors-credentials",
+				DescriptionEn = "Disallow CORS credentials (default)",
+				DescriptionRu = "Запретить передачу учётных данных CORS (по умолчанию)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--slot-save-path",
+				DescriptionEn = "Directory for saving/restoring slot KV state",
+				DescriptionRu = "Каталог для сохранения/восстановления состояния слотов",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--tags",
+				DescriptionEn = "Comma separated tags shown in the server list",
+				DescriptionRu = "Теги сервера через запятую (для списка серверов)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--models-dir",
+				DescriptionEn = "Directory scanned by the server for models",
+				DescriptionRu = "Каталог, который сервер сканирует на модели",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--models-memory-margin",
+				DescriptionEn = "Free memory margin to keep when auto-loading models, MiB",
+				DescriptionRu = "Запас свободной памяти при автозагрузке моделей, МиБ",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--connect",
+				DescriptionEn = "Connect to a running llama.cpp server (client mode)",
+				DescriptionRu = "Подключиться к запущенному серверу llama.cpp (режим клиента)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--connect-code",
+				DescriptionEn = "Pairing code for connect mode",
+				DescriptionRu = "Код сопряжения для режима подключения",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--mtmd-batch-max-tokens",
+				DescriptionEn = "Max tokens per batch for multimodal (vision/audio) input",
+				DescriptionRu = "Максимум токенов на батч для мультимодального входа",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--mmproj-device",
+				DescriptionEn = "Device for the multimodal projector (e.g. CUDA0, CPU)",
+				DescriptionRu = "Устройство для мультимодального проектора (напр. CUDA0, CPU)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--video-fps",
+				DescriptionEn = "Video sampling rate, frames per second",
+				DescriptionRu = "Частота кадров при обработке видео",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--video-timestamp-interval",
+				DescriptionEn = "Timestamp marker interval for video input",
+				DescriptionRu = "Интервал временных меток для видео",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--video-ffmpeg-dir",
+				DescriptionEn = "Directory with ffmpeg/ffprobe binaries",
+				DescriptionRu = "Каталог с бинарниками ffmpeg/ffprobe",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--tts-lang",
+				DescriptionEn = "Language for text-to-speech models",
+				DescriptionRu = "Язык для моделей синтеза речи",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--tts-voice",
+				DescriptionEn = "Voice for text-to-speech models",
+				DescriptionRu = "Голос для моделей синтеза речи",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cache-type-k-draft",
+				DescriptionEn = "KV cache type for keys of the draft model: f32, f16, bf16, q8_0, q4_0",
+				DescriptionRu = "Тип KV-кэша ключей драфт-модели: f32, f16, bf16, q8_0, q4_0",
+				DefaultValue = "f16",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cache-type-v-draft",
+				DescriptionEn = "KV cache type for values of the draft model",
+				DescriptionRu = "Тип KV-кэша значений драфт-модели",
+				DefaultValue = "f16",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-default",
+				DescriptionEn = "Use the default speculative decoding preset",
+				DescriptionRu = "Пресет спекулятивного декодирования по умолчанию",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-sampling",
+				DescriptionEn = "Sample draft tokens instead of greedy verification",
+				DescriptionRu = "Семплировать драфт-токены вместо жадной верификации",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-backend-sampling",
+				DescriptionEn = "Let the draft backend sample its own tokens",
+				DescriptionRu = "Разрешить драфт-бэкенду самостоятельно семплировать токены",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-spec-draft-backend-sampling",
+				DescriptionEn = "Disable draft backend sampling (default)",
+				DescriptionRu = "Отключить семплирование на стороне драфт-бэкенда (по умолчанию)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-n-ubatch",
+				DescriptionEn = "Micro-batch size for draft model verification",
+				DescriptionRu = "Размер микро-батча при верификации драфта",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-size-n",
+				DescriptionEn = "N-gram lookup: size of the n-gram (n)",
+				DescriptionRu = "N-gram поиск: размер n-граммы (n)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-size-m",
+				DescriptionEn = "N-gram lookup: size of the matched history (m)",
+				DescriptionRu = "N-gram поиск: размер сопоставляемой истории (m)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-min-hits",
+				DescriptionEn = "N-gram lookup: minimum hits before proposing tokens",
+				DescriptionRu = "N-gram поиск: минимум совпадений до предложения токенов",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-synth-len",
+				DescriptionEn = "Synthetic-verify: number of tokens to synthesize",
+				DescriptionRu = "Синтетическая верификация: сколько токенов синтезировать",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-synth-rates",
+				DescriptionEn = "Synthetic-verify: accept rates per position, comma separated",
+				DescriptionRu = "Синтетическая верификация: частоты принятия по позициям",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--draft-max",
+				DescriptionEn = "Maximum number of draft tokens (alias of --spec-draft-n-max)",
+				DescriptionRu = "Максимум драфт-токенов (алиас --spec-draft-n-max)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--draft-min",
+				DescriptionEn = "Minimum number of draft tokens",
+				DescriptionRu = "Минимум драфт-токенов",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--draft-p-min",
+				DescriptionEn = "Minimum draft probability to keep a token",
+				DescriptionRu = "Минимальная вероятность драфт-токена",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--draft-p-split",
+				DescriptionEn = "Split probability threshold for draft tokens",
+				DescriptionRu = "Порог разделения вероятностей драфт-токенов",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--rope-scale",
+				DescriptionEn = "RoPE context scaling factor, expands context by a factor of N",
+				DescriptionRu = "Множитель RoPE-масштабирования: растягивает контекст в N раз",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--cache-list",
+				DescriptionEn = "List the models currently present in the local cache and exit",
+				DescriptionRu = "Показать модели в локальном кэше и выйти",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--control-vector-scaled",
+				DescriptionEn = "Apply a control vector with a scale, FNAME:SCALE (comma separated for several)",
+				DescriptionRu = "Применить control-вектор с масштабом, FNAME:SCALE (несколько — через запятую)",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--lookup-cache-static",
+				DescriptionEn = "Path to a static lookup cache used for lookup decoding",
+				DescriptionRu = "Путь к статическому кэшу подстановок (lookup decoding)",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--lookup-cache-dynamic",
+				DescriptionEn = "Path to a dynamic lookup cache used for lookup decoding",
+				DescriptionRu = "Путь к динамическому кэшу подстановок (lookup decoding)",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--swa-checkpoints",
+				DescriptionEn = "Number of SWA (sliding-window) checkpoints kept for fast rollback",
+				DescriptionRu = "Сколько контрольных точек SWA-окна хранить для откатов",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--checkpoint-min-step",
+				DescriptionEn = "Minimum spacing between context checkpoints, tokens",
+				DescriptionRu = "Минимальный интервал между контрольными точками контекста, токенов",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--slot-prompt-similarity",
+				DescriptionEn = "How similar two prompts must be to reuse a prompt cache slot (0..1)",
+				DescriptionRu = "Насколько похожи промпты, чтобы переиспользовать слот кэша (0..1)",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--special",
+				DescriptionEn = "Allow special tokens in the output (default: disabled)",
+				DescriptionRu = "Разрешить спец-токены в выводе (по умолчанию выключено)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spm-infill",
+				DescriptionEn = "Use Suffix/Prefix/Middle pattern for infill instead of FIM markers",
+				DescriptionRu = "Использовать схему Suffix/Prefix/Middle для infill вместо FIM-маркеров",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--logit-bias",
+				DescriptionEn = "Logit bias per token, e.g. TOKEN_ID(+/-)BIAS",
+				DescriptionRu = "Смещение логитов по токену, например TOKEN_ID(+/-)BIAS",
+				TakesValue = true,
+				Category = Category.Sampling
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--log-jsonl",
+				DescriptionEn = "Log server events as JSONL (one JSON object per line) to stdout",
+				DescriptionRu = "Логировать события сервера в JSONL (по объекту на строку) в stdout",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-log-jsonl",
+				DescriptionEn = "Disable JSONL logging (default human-readable log)",
+				DescriptionRu = "Отключить JSONL-логи (обычный текстовый лог по умолчанию)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--model-url",
+				DescriptionEn = "Download the model from MODEL_URL before loading (no local file needed)",
+				DescriptionRu = "Скачать модель по MODEL_URL перед загрузкой (локальный файл не нужен)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--hf-repo",
+				DescriptionEn = "Hugging Face repo as <user>/<model>[:quant] to download and run",
+				DescriptionRu = "Репозиторий Hugging Face вида <user>/<model>[:quant] для загрузки и запуска",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--hf-token",
+				DescriptionEn = "Hugging Face access token (or from HF_TOKEN / file)",
+				DescriptionRu = "Токен доступа Hugging Face (или из HF_TOKEN / файла)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--docker-repo",
+				DescriptionEn = "Run a model from a Docker repo as [<repo>/]<model>[:quant]",
+				DescriptionRu = "Запустить модель из Docker-репозитория вида [<repo>/]<model>[:quant]",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--mmproj-url",
+				DescriptionEn = "URL of the multimodal projector file to download",
+				DescriptionRu = "URL файла мультимодального проектора для загрузки",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--no-mmproj",
+				DescriptionEn = "Do not load any multimodal projector (text-only)",
+				DescriptionRu = "Не загружать мультимодальный проектор (только текст)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-model",
+				DescriptionEn = "Draft model path for speculative decoding (alias --spec-model)",
+				DescriptionRu = "Путь к драфт-модели для спекулятивного декодирования (алиас --spec-model)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--hf-repo-draft",
+				DescriptionEn = "Hugging Face repo of the draft model, <user>/<model>[:quant]",
+				DescriptionRu = "Репозиторий HF драфт-модели, <user>/<model>[:quant]",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-cpu-range",
+				DescriptionEn = "CPU range for the draft model, lo-hi (complements cpu-mask-draft)",
+				DescriptionRu = "Диапазон CPU для драфт-модели, lo-hi (в пару к cpu-mask-draft)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-cpu-mask-batch",
+				DescriptionEn = "CPU affinity mask (hex) for draft-model batch processing",
+				DescriptionRu = "Маска привязки CPU (hex) для пакетной обработки драфт-модели",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-override-tensor",
+				DescriptionEn = "Override tensor placement of the draft model, pattern=buffer,...",
+				DescriptionRu = "Переопределить размещение тензоров драфт-модели, pattern=buffer,...",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-cpu-moe",
+				DescriptionEn = "Keep all MoE expert weights of the draft model on CPU",
+				DescriptionRu = "Держать все веса MoE-экспертов драфт-модели на CPU",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-draft-n-cpu-moe",
+				DescriptionEn = "Keep MoE experts of N draft layers on CPU",
+				DescriptionRu = "Держать MoE-экспертов N слоёв драфт-модели на CPU",
+				DefaultValue = "0",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-mod-n-min",
+				DescriptionEn = "Minimum number of ngram tokens to use for ngram-mod speculation",
+				DescriptionRu = "Минимум ngram-токенов для спекуляции ngram-mod",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-mod-n-max",
+				DescriptionEn = "Maximum number of ngram tokens to use for ngram-mod speculation",
+				DescriptionRu = "Максимум ngram-токенов для спекуляции ngram-mod",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-mod-n-match",
+				DescriptionEn = "ngram-mod lookup length, tokens",
+				DescriptionRu = "Длина поиска ngram-mod, токенов",
+				DefaultValue = "24",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-simple-size-n",
+				DescriptionEn = "ngram-simple: lookup window size N",
+				DescriptionRu = "ngram-simple: размер окна поиска N",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-simple-size-m",
+				DescriptionEn = "ngram-simple: draft size M",
+				DescriptionRu = "ngram-simple: размер драфта M",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-simple-min-hits",
+				DescriptionEn = "ngram-simple: minimum hits before proposing a draft",
+				DescriptionRu = "ngram-simple: минимум совпадений до предложения драфта",
+				DefaultValue = "1",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k-size-n",
+				DescriptionEn = "ngram-map-k: lookup window size N",
+				DescriptionRu = "ngram-map-k: размер окна поиска N",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k-size-m",
+				DescriptionEn = "ngram-map-k: draft size M",
+				DescriptionRu = "ngram-map-k: размер драфта M",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k-min-hits",
+				DescriptionEn = "ngram-map-k: minimum hits before proposing a draft",
+				DescriptionRu = "ngram-map-k: минимум совпадений до предложения драфта",
+				DefaultValue = "1",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k4v-size-n",
+				DescriptionEn = "ngram-map-k4v: lookup window size N",
+				DescriptionRu = "ngram-map-k4v: размер окна поиска N",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k4v-size-m",
+				DescriptionEn = "ngram-map-k4v: draft size M",
+				DescriptionRu = "ngram-map-k4v: размер драфта M",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--spec-ngram-map-k4v-min-hits",
+				DescriptionEn = "ngram-map-k4v: minimum hits before proposing a draft",
+				DescriptionRu = "ngram-map-k4v: минимум совпадений до предложения драфта",
+				DefaultValue = "1",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--fim-qwen-1.5b-default",
+				DescriptionEn = "Use the default Qwen 2.5 Coder 1.5B FIM model (may download weights)",
+				DescriptionRu = "Взять FIM-модель Qwen 2.5 Coder 1.5B по умолчанию (может скачать веса)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--vision-gemma-4b-default",
+				DescriptionEn = "Use the default Gemma 3 4B QAT vision model (may download weights)",
+				DescriptionRu = "Взять vision-модель Gemma 3 4B QAT по умолчанию (может скачать веса)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--vision-gemma-12b-default",
+				DescriptionEn = "Use the default Gemma 3 12B QAT vision model (may download weights)",
+				DescriptionRu = "Взять vision-модель Gemma 3 12B QAT по умолчанию (может скачать веса)",
+				DefaultValue = "false",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-m",
+				DescriptionEn = "Path to the model file to load (same as --model)",
+				DescriptionRu = "Путь к файлу модели для загрузки (то же, что --model)",
+				TakesValue = true,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-a",
+				DescriptionEn = "Model name aliases, comma separated (same as --alias)",
+				DescriptionRu = "Псевдонимы имени модели через запятую (то же, что --alias)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-to",
+				DescriptionEn = "Server read/write timeout in seconds (same as --timeout)",
+				DescriptionRu = "Таймаут чтения/записи сервера в секундах (то же, что --timeout)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-rea",
+				DescriptionEn = "Use reasoning/thinking in the chat template: on, off, auto",
+				DescriptionRu = "Использовать рассуждения в chat-шаблоне: on, off, auto",
+				DefaultValue = "auto",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-kvo",
+				DescriptionEn = "Keep the KV cache in GPU memory (off-load it to RAM when disabled)",
+				DescriptionRu = "Держать KV-кэш в памяти GPU (при отключении выгружается в RAM)",
+				DefaultValue = "true",
+				TakesValue = false,
+				Category = Category.Common
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "-mm",
+				DescriptionEn = "Path to the multimodal projector file (same as --mmproj)",
+				DescriptionRu = "Путь к файлу мультимодального проектора (то же, что --mmproj)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--hf-file",
+				DescriptionEn = "Specific file inside the Hugging Face repo to download",
+				DescriptionRu = "Конкретный файл внутри HF-репозитория для загрузки",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--device-draft",
+				DescriptionEn = "Devices for the draft model, comma separated (e.g. CUDA0,CPU)",
+				DescriptionRu = "Устройства для драфт-модели через запятую (например CUDA0,CPU)",
+				TakesValue = true,
+				Category = Category.Speculative
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--sse-ping-interval",
+				DescriptionEn = "Server SSE ping interval in seconds (keeps long streams alive)",
+				DescriptionRu = "Интервал SSE-пинга сервера в секундах (держит длинные стримы живыми)",
+				TakesValue = true,
+				Category = Category.Server
+			},
+			new ArgDefinition
+			{
+				PrimaryFlag = "--threads-http",
+				DescriptionEn = "Number of threads used to handle HTTP requests",
+				DescriptionRu = "Число потоков на обработку HTTP-запросов",
+				TakesValue = true,
 				Category = Category.Server
 			}
 		};

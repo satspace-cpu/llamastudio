@@ -536,6 +536,51 @@ public class ServerViewModel : ObservableObject
 	private bool _isInitializing;
 	private bool _profileReady;
 	private bool _isApplyingProfile;
+	// r122: per-profile snapshot of the last saved state — stops constant
+	// re-writes (and stale overwrites of WEB edits) when nothing changed.
+	private readonly Dictionary<string, string> _profileSaveSnapshots = new(StringComparer.OrdinalIgnoreCase);
+	// r124: count of in-flight external (WEB) profile syncs. While > 0 the VM
+	// state is stale, so auto-saves are blocked (a counter, because events can
+	// overlap).
+	private int _profileSyncPendingCount;
+	// r126: the spec-type ComboBox (and draft-path TextBox) use two-way bindings that
+	// re-write the SAME value (clear + restore) right after the master toggle changes
+	// - the r93 auto-on rule interpreted that UI re-sync as a user pick and
+	// flipped the toggle back on. While the window is active the r93 rule is off.
+	private DateTime _specAutoOnSuppressUntil = DateTime.MinValue;
+	private bool ProfileSyncPending => Volatile.Read(ref _profileSyncPendingCount) != 0;
+	
+	// r124: temporary diagnostics for the draft-toggle incident (see /tmp/ls-profile-debug.log).
+	private static string ProfileDebugStack()
+	{
+		try
+		{
+			System.Diagnostics.StackTrace st = new System.Diagnostics.StackTrace(2, false);
+			string[] frames = new string[Math.Min(st.FrameCount, 9)];
+			for (int i = 0; i < frames.Length; i++)
+			{
+				System.Reflection.MethodBase m = st.GetFrame(i)?.GetMethod();
+				frames[i] = m == null ? "?" : (m.DeclaringType?.Name ?? "?") + "." + m.Name;
+			}
+			return string.Join(" <- ", frames);
+		}
+		catch
+		{
+			return "?";
+		}
+	}
+	private static void ProfileDebug(string message)
+	{
+		try
+		{
+			System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ls-profile-debug.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " pid=" + Environment.ProcessId + " " + message + Environment.NewLine);
+		}
+		catch
+		{
+			// diagnostics only
+		}
+	}
 
 	[GeneratedCode("CommunityToolkit.Mvvm.SourceGenerators.RelayCommandGenerator", "8.3.0.0")]
 	private RelayCommand<RecommendedModel>? selectRecommendedModelCommand;
@@ -2147,6 +2192,7 @@ public class ServerViewModel : ObservableObject
 		{
 			if (!EqualityComparer<string>.Default.Equals(_draftModelPath, value))
 			{
+				ProfileDebug("VM-SET DraftModelPath to '" + (value ?? "") + "' applyGuard=" + _isApplyingProfile + " stack=" + ProfileDebugStack());
 				OnPropertyChanging(CommunityToolkit.Mvvm.ComponentModel.__Internals.__KnownINotifyPropertyChangingArgs.DraftModelPath);
 				_draftModelPath = value;
 				ApplyMuseDflashRecommendation();
@@ -2154,7 +2200,10 @@ public class ServerViewModel : ObservableObject
 				// r93: a draft model path without the master toggle on produces no
 				// -md / --spec-* flags in the command line — turn it on automatically.
 				if (!_isInitializing && !_isApplyingProfile && !SpeculativeDecoding
-					&& !string.IsNullOrWhiteSpace(value))
+					&& !string.IsNullOrWhiteSpace(value)
+					// r126: same guard as for SpecType - the draft path field binding also
+					// re-syncs the same value right after the master toggle changes.
+					&& DateTime.Now > _specAutoOnSuppressUntil)
 				{
 					SpeculativeDecoding = true;
 				}
@@ -3262,6 +3311,7 @@ public class ServerViewModel : ObservableObject
 		{
 			if (!EqualityComparer<string>.Default.Equals(_specType, value))
 			{
+				ProfileDebug("VM-SET SpecType to '" + (value ?? "") + "' applyGuard=" + _isApplyingProfile + " stack=" + ProfileDebugStack());
 				OnPropertyChanging(CommunityToolkit.Mvvm.ComponentModel.__Internals.__KnownINotifyPropertyChangingArgs.SpecType);
 				_specType = value;
 				OnPropertyChanged(CommunityToolkit.Mvvm.ComponentModel.__Internals.__KnownINotifyPropertyChangedArgs.SpecType);
@@ -3272,7 +3322,11 @@ public class ServerViewModel : ObservableObject
 				// draft-* type out while SpeculativeDecoding is off).
 				if (!_isInitializing && !_isApplyingProfile && !SpeculativeDecoding
 					&& !string.IsNullOrWhiteSpace(value)
-					&& !value.Equals("none", StringComparison.OrdinalIgnoreCase))
+					&& !value.Equals("none", StringComparison.OrdinalIgnoreCase)
+					// r126: ignore the ComboBox two-way-binding re-sync that follows the master
+					// toggle change (it re-writes the same value and used to flip the toggle
+					// back on); a real user pick happens outside this suppression window.
+					&& DateTime.Now > _specAutoOnSuppressUntil)
 				{
 					SpeculativeDecoding = true;
 				}
@@ -3312,6 +3366,8 @@ public class ServerViewModel : ObservableObject
 		{
 			if (!EqualityComparer<bool>.Default.Equals(_speculativeDecoding, value))
 			{
+				ProfileDebug("VM-SET SpeculativeDecoding " + (value ? "true" : "false") + " applyGuard=" + _isApplyingProfile + " initGuard=" + _isInitializing + " stack=" + ProfileDebugStack());
+				_specAutoOnSuppressUntil = DateTime.Now.AddMilliseconds(1500);
 				OnPropertyChanging(CommunityToolkit.Mvvm.ComponentModel.__Internals.__KnownINotifyPropertyChangingArgs.SpeculativeDecoding);
 				_speculativeDecoding = value;
 				OnPropertyChanged(CommunityToolkit.Mvvm.ComponentModel.__Internals.__KnownINotifyPropertyChangedArgs.SpeculativeDecoding);
@@ -4876,6 +4932,12 @@ public class ServerViewModel : ObservableObject
 
 	private void OnProfileChanged(string profileId)
 	{
+		// r124: the re-apply below is async (disk read + UI thread). Until it
+		// completes, a GPU-tick auto-save could write the file with the STALE
+		// toggle state and clobber the WEB edit (the draft-model toggle kept
+		// flipping back on). Block auto-saves for the duration of the sync.
+		System.Threading.Interlocked.Increment(ref _profileSyncPendingCount);
+		ProfileDebug("EVENT id=" + profileId + " vm_spec=" + SpeculativeDecoding + " vm_draft= + (DraftModelPath ?? ) + ");
 		_profileRestartTask = HandleProfileChangedAsync(profileId);
 	}
 
@@ -4884,6 +4946,7 @@ public class ServerViewModel : ObservableObject
 		try
 		{
 			ServerProfile freshProfile = await _profileManager.GetProfileAsync(profileId);
+			if (freshProfile != null) ProfileDebug("REAPPLY-READ id=" + profileId + " file_spec=" + freshProfile.SpeculativeDecoding + " vm_spec_before=" + SpeculativeDecoding);
 			if (freshProfile == null)
 			{
 				return;
@@ -4902,28 +4965,16 @@ public class ServerViewModel : ObservableObject
 				}
 				if (SelectedProfile?.Id == profileId)
 				{
-					bool pathsChanged = false;
-					if (!string.IsNullOrWhiteSpace(freshProfile.ModelPath) && freshProfile.ModelPath != ModelPath)
-					{
-						ModelPath = freshProfile.ModelPath;
-						pathsChanged = true;
+					// r122: previously only 3 path fields were synced when the profile
+					// changed externally (edited in WEB or another instance). Every other
+					// field (speculativeDecoding, temperature, ...) stayed stale in the VM,
+					// and the desktop auto-save re-saved the stale state over the WEB edit
+					// within a couple of seconds — the toggle «turned back on» and could not
+					// be switched off. Re-apply the whole profile under _isApplyingProfile
+					// so the r93 auto-on rules cannot fire.
+					ApplyProfileToSettings(freshProfile);
 					}
-					if (!string.IsNullOrWhiteSpace(freshProfile.MmprojPath) && freshProfile.MmprojPath != MmprojPath)
-					{
-						MmprojPath = freshProfile.MmprojPath;
-						pathsChanged = true;
-					}
-					if (!string.IsNullOrWhiteSpace(freshProfile.DraftModelPath) && freshProfile.DraftModelPath != DraftModelPath)
-					{
-						DraftModelPath = freshProfile.DraftModelPath;
-						pathsChanged = true;
-					}
-					if (pathsChanged)
-					{
-						SyncSettingsToProfile();
-						SetCommandLinePreview(BuildCommandLinePreview(SelectedProfile));
-					}
-				}
+
 				else if (_settings.LastSelectedProfileId == profileId)
 				{
 					SelectedProfile = freshProfile;
@@ -4933,6 +4984,11 @@ public class ServerViewModel : ObservableObject
 		catch (Exception exception)
 		{
 			_log.Error(exception, "HandleProfileChangedAsync failed", "Server");
+		}
+		finally
+		{
+			ProfileDebug("REAPPLY-DONE id=" + profileId + " vm_spec_after=" + SpeculativeDecoding);
+			System.Threading.Interlocked.Decrement(ref _profileSyncPendingCount);
 		}
 	}
 
@@ -5291,6 +5347,8 @@ public class ServerViewModel : ObservableObject
 		Alias = profile.Alias ?? string.Empty;
 		AdditionalArgs = string.Join("\n", profile.CustomArguments.Select<KeyValuePair<string, string>, string>((KeyValuePair<string, string> kv) => (!string.IsNullOrEmpty(kv.Value)) ? (kv.Key + " " + kv.Value) : kv.Key));
 		UpdateChipsFromAdditionalArgs();
+		_profileSaveSnapshots[profile.Id] = ProfileContentSnapshot(profile);
+		_specAutoOnSuppressUntil = DateTime.Now.AddMilliseconds(1500);
 		}
 		finally
 		{
@@ -6155,6 +6213,12 @@ public class ServerViewModel : ObservableObject
 
 	private void SaveProfileNow()
 	{
+		// r124: an external (WEB) change is being applied — saving now
+		// would write the stale in-memory state over it.
+		if (ProfileSyncPending)
+		{
+			return;
+		}
 		if (SelectedProfile != null && !_isApplyingProfile)
 		{
 			SyncSettingsToProfile();
@@ -8293,21 +8357,70 @@ public class ServerViewModel : ObservableObject
 
 	private void AutoSaveProfile()
 	{
+		// r124: an external (WEB) change is being applied — saving now
+		// would write the stale in-memory state over it.
+		if (ProfileSyncPending)
+		{
+			ProfileDebug("AUTOSAVE-SKIPPED-PENDING vm_spec=" + SpeculativeDecoding);
+			return;
+		}
 		if (_profileReady && !_isInitializing && !_isApplyingProfile && SelectedProfile != null)
 		{
 			SyncSettingsToProfile();
+			if (ProfileContentUnchanged(SelectedProfile))
+			{
+			return;
+			}
+			ProfileDebug("AUTOSAVE-NOW id=" + SelectedProfile.Id + " vm_spec=" + SpeculativeDecoding);
+			_profileSaveSnapshots[SelectedProfile.Id] = ProfileContentSnapshot(SelectedProfile);
 			_profileManager.SaveProfileNow(SelectedProfile);
 		}
 	}
 
 	private void PerformAutoSaveProfile()
 	{
+		// r124: an external (WEB) change is being applied — saving now
+		// would write the stale in-memory state over it.
+		if (ProfileSyncPending)
+		{
+			return;
+		}
 		if (_profileReady && !_isInitializing && !_isApplyingProfile && SelectedProfile != null)
 		{
 			SyncSettingsToProfile();
+			if (ProfileContentUnchanged(SelectedProfile))
+			{
+				return;
+			}
+			_profileSaveSnapshots[SelectedProfile.Id] = ProfileContentSnapshot(SelectedProfile);
 			_profileManager.SaveProfileAsync(SelectedProfile);
 		}
 	}
+	// r122: true when the (already synced) profile content is identical to the
+	// last saved snapshot — the file must not be re-written.
+	// r122/r123: true when the (already synced) profile content is identical to
+	// the last saved snapshot — the file must not be re-written.
+	private bool ProfileContentUnchanged(ServerProfile profile)
+	{
+		return _profileSaveSnapshots.TryGetValue(profile.Id, out string last) && string.Equals(last, ProfileContentSnapshot(profile), StringComparison.Ordinal);
+	}
+
+	// r123: CreatedAt/UpdatedAt change on every load/save, so without zeroing
+	// them the snapshot comparison never matches and every timer tick
+	// re-writes the file.
+	private static string ProfileContentSnapshot(ServerProfile profile)
+	{
+		string json = System.Text.Json.JsonSerializer.Serialize(profile);
+		ServerProfile? clone = System.Text.Json.JsonSerializer.Deserialize<ServerProfile>(json);
+		if (clone != null)
+		{
+			clone.CreatedAt = default;
+			clone.UpdatedAt = default;
+			json = System.Text.Json.JsonSerializer.Serialize(clone);
+		}
+		return json;
+	}
+
 
 	private void SyncSettingsToProfileTarget(ServerProfile profile)
 	{

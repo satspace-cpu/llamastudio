@@ -182,6 +182,23 @@ public class ProfileManager : IProfileManager
 
 	private void SaveProfileSync(ServerProfile profile)
 	{
+		try
+		{
+			System.Diagnostics.StackTrace st = new System.Diagnostics.StackTrace(2, false);
+			string[] frames = new string[Math.Min(st.FrameCount, 8)];
+			for (int i = 0; i < frames.Length; i++)
+			{
+				System.Diagnostics.StackFrame frame = st.GetFrame(i);
+				System.Reflection.MethodBase m = frame == null ? null : frame.GetMethod();
+				frames[i] = m == null ? "?" : (m.DeclaringType == null ? "?" : m.DeclaringType.Name) + "." + m.Name;
+			}
+			System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ls-profile-debug.log"),
+			DateTime.Now.ToString("HH:mm:ss.fff") + " pid=" + Environment.ProcessId + " SAVE-SYNC id=" + profile.Id + " spec=" + (profile.SpeculativeDecoding ? "true" : "false") + " stack=" + string.Join(" <- ", frames) + Environment.NewLine);
+		}
+		catch
+		{
+			// diagnostics only
+		}
 		_profileWriteGate.Wait();
 		try
 		{
@@ -433,6 +450,11 @@ public class ProfileManager : IProfileManager
 	void IProfileManager.SaveProfileNow(ServerProfile profile)
 	{
 		SaveProfileSync(profile);
+		// r123: WEB saves go through SaveProfileNow, which used to fire no event —
+		// the desktop VM never learned about edits made in WEB and its auto-save
+		// re-saved the stale in-memory copy over them (the draft-model toggle
+		// «could not be turned off»).
+		this.ProfileChanged?.Invoke(profile.Id);
 	}
 
 

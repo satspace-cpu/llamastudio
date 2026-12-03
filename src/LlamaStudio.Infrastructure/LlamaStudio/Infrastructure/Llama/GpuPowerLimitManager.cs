@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -51,6 +52,51 @@ public static class GpuPowerLimitManager
 			items.Add(new GpuPowerLimitItem(index, parts[1], Number(parts[2]), Number(parts[3]), Number(parts[4]), Number(parts[5])));
 		}
 		return items;
+	}
+
+	/// <summary>
+	/// r131: silently applies a profile's remembered per-GPU power limits
+	/// (key = nvidia-smi index, value = watts). Best effort: missing GPUs and
+	/// unparseable values are reported in the summary string, never throw.
+	/// Returns "" when there is nothing to apply.
+	/// </summary>
+	public static async Task<string> ApplyProfileLimitsAsync(IReadOnlyDictionary<string, string>? limits)
+	{
+		if (limits == null || limits.Count == 0)
+		{
+			return string.Empty;
+		}
+		IReadOnlyList<GpuPowerLimitItem> items;
+		try
+		{
+			items = await GetItemsAsync().ConfigureAwait(false);
+		}
+		catch
+		{
+			return "nvidia-smi недоступен";
+		}
+		Dictionary<string, GpuPowerLimitItem> byIndex = new Dictionary<string, GpuPowerLimitItem>(StringComparer.OrdinalIgnoreCase);
+		foreach (GpuPowerLimitItem item in items)
+		{
+			byIndex[item.Index.ToString(CultureInfo.InvariantCulture)] = item;
+		}
+		List<string> results = new List<string>();
+		foreach (KeyValuePair<string, string> kvp in limits)
+		{
+			if (!byIndex.TryGetValue(kvp.Key, out GpuPowerLimitItem? gpu))
+			{
+				results.Add($"GPU {kvp.Key}: отсутствует (пропущен)");
+				continue;
+			}
+			if (!double.TryParse(kvp.Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double watts) || watts <= 0.0)
+			{
+				results.Add($"GPU {kvp.Key}: некорректное значение «{kvp.Value}»");
+				continue;
+			}
+			(bool ok, string message) = await SetPowerLimitAsync(gpu.Index, watts, gpu.MinWatts, gpu.MaxWatts).ConfigureAwait(false);
+			results.Add(ok ? $"GPU {gpu.Index} → {watts:F0} W" : message);
+		}
+		return string.Join("  |  ", results);
 	}
 
 	/// <summary>

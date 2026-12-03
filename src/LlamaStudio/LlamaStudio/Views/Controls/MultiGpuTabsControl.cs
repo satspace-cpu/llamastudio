@@ -109,6 +109,7 @@ public sealed class MultiGpuTabsControl : UserControl
         {
             AddMetric(gpuPanel, _viewModel.GpuMemTempLabel, Math.Min(100, gpu.MemoryTemperatureCelsius / 110 * 100), $"{gpu.MemoryTemperatureCelsius:F0} C", Brush("#EF4444"));
         }
+
         AddMetric(gpuPanel, _viewModel.PowerLabel, gpu.PowerPercent, $"{gpu.PowerDrawWatts:F0} / {gpu.PowerLimitWatts:F0} W", Brush("#F59E0B"));
         AddMetric(gpuPanel, _viewModel.FanLabel, gpu.FanSpeed, $"{gpu.FanSpeed}%", Brush("#06B6D4"));
 		gpuPanel.Children.Add(new TextBlock { Text = $"{_viewModel.ClockLabel} {gpu.ClockMhz} MHz   {_viewModel.ComputeCapabilityLabel} {gpu.ComputeCapability:F1}", FontSize = 11 });
@@ -139,6 +140,7 @@ public sealed class MultiGpuTabsControl : UserControl
         panel.Children.Add(header);
 		panel.Children.Add(new ProgressBar { Value = Math.Max(0, Math.Min(100, percent)), Maximum = 100, Height = 7, Background = ThemeBrushes.Get("ProgressTrack", "#34216B"), Foreground = color, CornerRadius = new CornerRadius(4) });
     }
+
 
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 }

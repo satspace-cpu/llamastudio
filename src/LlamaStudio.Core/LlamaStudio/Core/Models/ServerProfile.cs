@@ -534,6 +534,15 @@ public class ServerProfile : INotifyPropertyChanged
 		Dictionary<string, string> customArgs;
 		HashSet<string> customFlags;
 		(customArgs, customFlags) = CommandLineParser.ParseArguments(CustomArguments);
+		// r127: the mmap/mlock toggles are the single source of truth for --load-mode.
+		// Legacy entries saved by older app versions (custom "--mlock", "--mmap",
+		// "--no-mmap" or a raw "--load-mode" value) must not survive in the command:
+		// they would contradict the toggles after the user switches them off.
+		foreach (string legacyLoadArg in new[] { "--load-mode", "--mlock", "--mmap", "--no-mmap" })
+		{
+			customArgs.Remove(legacyLoadArg);
+			customFlags.Remove(legacyLoadArg);
+		}
 		if (!string.IsNullOrWhiteSpace(ModelPath))
 		{
 			AddValue("-m", Q(ModelPath), new string[1] { "--model" });
@@ -563,11 +572,12 @@ public class ServerProfile : INotifyPropertyChanged
 			AddValue("--host", Host, Array.Empty<string>());
 		}
 		int argValue;
-		if (Port != 8080)
-		{
-			argValue = Port;
-			AddValue("--port", argValue.ToString(CultureInfo.InvariantCulture), Array.Empty<string>());
-		}
+		// r134: llama.cpp сменил свой дефолтный порт 8080 → 9931 (b11690). Старая
+		// оптимизация «не передавать --port, если 8080» устарела и породила баг:
+		// профиль с 8080 тихо поднимал сервер на 9931 («веб по 9931, порт не
+		// меняется»). Порт передаётся ВСЕГДА явно (паритет с VllmStudio).
+		argValue = ((Port > 0) ? Port : 8080);
+		AddValue("--port", argValue.ToString(CultureInfo.InvariantCulture), Array.Empty<string>());
 		if (RpcEnabled && !string.IsNullOrWhiteSpace(RpcEndpoint))
 		{
 			AddValue("--rpc", RpcEndpoint.Trim(), Array.Empty<string>());
@@ -621,17 +631,15 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			AddBoolOnOff("-fa", false, new string[1] { "--flash-attn" });
 		}
-		if (!Mmap)
-		{
-			AddFlag("--no-mmap", enabled: true, new string[1] { "--mmap" });
-		}
-		if (Mlock)
-		{
-                // The legacy --mlock flag was used together with the default mmap mode.
-                // Preserve that behavior with the explicit modern equivalent; --load-mode mlock
-                // alone is a different load strategy and does not retain the previous mmap semantics.
-                AddValue("--load-mode", "mmap+mlock", new string[1] { "--mlock" });
-		}
+		// r127: single unambiguous --load-mode derived from the mmap/mlock toggles:
+		//   mmap ON + mlock OFF -> --load-mode mmap
+		//   mmap ON + mlock ON  -> --load-mode mmap+mlock
+		//   mmap OFF+ mlock OFF -> --load-mode none
+		//   mmap OFF+ mlock ON  -> --load-mode mlock
+		// Before r127 the two toggles emitted independent flags, which could combine
+		// into the contradictory pair "--no-mmap --load-mode mmap+mlock" (mmap off +
+		// mlock on) and force mmap on anyway, bloating system RAM on large models.
+		args.Add("--load-mode " + (Mmap && Mlock ? "mmap+mlock" : Mmap ? "mmap" : Mlock ? "mlock" : "none"));
 		if (!KvOffloadEnabled)
 		{
 			AddFlag("-nkvo", enabled: true, new string[1] { "--no-kv-offload" });
@@ -689,7 +697,9 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			AddValue("--repeat-penalty", F(RepeatPenalty), Array.Empty<string>());
 		}
-		if (RepeatLastN != 64)
+		// r146: llama.cpp b12xxx отвергает --repeat-last-n -1 ("invalid repeat-last-n").
+		// Отрицательное значение = «не задано» в старых профилях -> флаг не эмитим.
+		if (RepeatLastN >= 0 && RepeatLastN != 64)
 		{
 			argValue = RepeatLastN;
 			AddValue("--repeat-last-n", argValue.ToString(CultureInfo.InvariantCulture), Array.Empty<string>());
@@ -917,10 +927,8 @@ public class ServerProfile : INotifyPropertyChanged
 		bool speculativeActive = !string.IsNullOrWhiteSpace(effectiveSpecType);
 		bool draftModelActive = IsDraftModelActive();
 		AddIfNotOverridden("model", "-m \"" + ModelPath + "\"");
-		if (Port != 8080)
-		{
-			AddIfNotOverridden("port", $"--port {Port}");
-		}
+		// r134: порт всегда явно (llama.cpp b11690: дефолт 9931 вместо 8080).
+		AddIfNotOverridden("port", $"--port {(Port > 0 ? Port : 8080)}");
 		if (Threads != -1)
 		{
 			AddIfNotOverridden("threads", $"--threads {Threads}");
@@ -1082,13 +1090,13 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			AddIfNotOverridden("mainGpu", $"--main-gpu {MainGpu}");
 		}
-		if (!customArgs.ContainsKey("mmap") && !customFlags.Contains("mmap") && !Mmap)
+		// r143: llama.cpp b11690+ убрал --no-mmap/--mlock: единственный валидный
+		// способ — --load-mode (auto|none|mmap|mlock|mmap+mlock). Раньше здесь
+		// эмитился --no-mmap, и современный сервер падал с «invalid argument».
+		if (!customArgs.ContainsKey("mmap") && !customFlags.Contains("mmap"))
 		{
-			args.Add("--no-mmap");
-		}
-		if (Mlock)
-		{
-                AddIfNotOverridden("mlock", "--load-mode mmap+mlock");
+			AddIfNotOverridden("loadMode", "--load-mode " +
+				(Mmap && Mlock ? "mmap+mlock" : Mmap ? "mmap" : Mlock ? "mlock" : "none"));
 		}
 		if (!KvOffloadEnabled)
 		{
@@ -1118,7 +1126,9 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			AddIfNotOverridden("repeatPenalty", "--repeat-penalty " + F(RepeatPenalty));
 		}
-		if (RepeatLastN != 64)
+		// r146: llama.cpp b12xxx отвергает --repeat-last-n -1 ("invalid repeat-last-n").
+		// Отрицательное значение = «не задано» в старых профилях -> флаг не эмитим.
+		if (RepeatLastN >= 0 && RepeatLastN != 64)
 		{
 			AddIfNotOverridden("repeatLastN", $"--repeat-last-n {RepeatLastN}");
 		}
@@ -1285,14 +1295,8 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			args.Add("-fa off");
 		}
-		if (!Mmap)
-		{
-			args.Add("--no-mmap");
-		}
-		if (Mlock)
-		{
-                args.Add("--load-mode mmap+mlock");
-		}
+		// r143: --no-mmap удалён из llama.cpp; legacy-ветка тоже переходит на --load-mode.
+		args.Add("--load-mode " + (Mmap && Mlock ? "mmap+mlock" : Mmap ? "mmap" : Mlock ? "mlock" : "none"));
 		if (!KvOffloadEnabled)
 		{
 			args.Add("-nkvo");
@@ -1303,7 +1307,7 @@ public class ServerProfile : INotifyPropertyChanged
 		}
 		if (BatchSize != 2048)
 		{
-			args.Add($"--batch {BatchSize}");
+			args.Add($"-b {BatchSize}");
 		}
 		if (UbatchSize != 512)
 		{
@@ -1353,7 +1357,9 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			args.Add("--repeat-penalty " + F(RepeatPenalty));
 		}
-		if (RepeatLastN != 64)
+		// r146: llama.cpp b12xxx отвергает --repeat-last-n -1 ("invalid repeat-last-n").
+		// Отрицательное значение = «не задано» в старых профилях -> флаг не эмитим.
+		if (RepeatLastN >= 0 && RepeatLastN != 64)
 		{
 			args.Add($"--repeat-last-n {RepeatLastN}");
 		}
@@ -1485,10 +1491,8 @@ public class ServerProfile : INotifyPropertyChanged
 		{
 			args.Add("--host " + Host);
 		}
-		if (Port != 8080)
-		{
-			args.Add($"--port {Port}");
-		}
+		// r134: порт всегда явно (см. выше: llama.cpp b11690 default 9931).
+		args.Add($"--port {(Port > 0 ? Port : 8080)}");
 		if (Timeout != 3600)
 		{
 			args.Add($"--timeout {Timeout}");

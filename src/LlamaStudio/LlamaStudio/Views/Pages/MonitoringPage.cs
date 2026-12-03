@@ -119,6 +119,8 @@ var powerControl = new LlamaStudio.Views.Controls.GpuPowerLimitControl
 	SaveProfileAsync = vm.SaveProfileAsync
 };
 rootStackPanel.Children.Add(powerControl);
+			// r132: per-day token statistics (prompt/generated).
+			rootStackPanel.Children.Add(new LlamaStudio.Views.Controls.TokenStatsControl());
 		}
 	}
 

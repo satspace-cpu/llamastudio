@@ -1112,11 +1112,13 @@ public sealed class GpuSampler : IAsyncDisposable
 	private readonly TimeSpan _interval;
 	private readonly Task _loop;
 	private readonly List<GpuSample> _samples = new();
+	private int _round; // r142-порт
 	private readonly object _lock = new();
 	private bool _disposed;
 
 	private class GpuSample
 	{
+		public int Round; // r142-порт: один раунд = все карты в один момент → честная сумма
 		public int Index;
 		public string Name;
 		public double VramTotalGb;
@@ -1140,10 +1142,12 @@ public sealed class GpuSampler : IAsyncDisposable
 					var gpus = await _monitor.GetGpuInfosAsync().ConfigureAwait(false);
 					lock (_lock)
 					{
+						int round = ++_round;
 						foreach (var g in gpus)
 						{
 							_samples.Add(new GpuSample
 							{
+								Round = round,
 								Index = g.Index,
 								Name = g.Name,
 								VramTotalGb = g.MemoryTotalGb,
@@ -1163,6 +1167,56 @@ public sealed class GpuSampler : IAsyncDisposable
 				await Task.Delay(_interval).ConfigureAwait(false);
 			}
 		});
+	}
+
+	/// <summary>
+	/// r142-порт (VllmStudio): пик СУММЫ потребления по всем картам (Вт).
+	/// </summary>
+	public double PeakTotalPowerW()
+	{
+		lock (_lock)
+		{
+			if (_samples.Count == 0)
+			{
+				return 0;
+			}
+			return _samples.GroupBy(s => s.Round)
+				.Select(gr => gr.Sum(s => s.PowerW))
+				.Max();
+		}
+	}
+
+	/// <summary>
+	/// r142-порт (VllmStudio): среднее суммарное потребление (Вт).
+	/// </summary>
+	public double AvgTotalPowerW()
+	{
+		lock (_lock)
+		{
+			if (_samples.Count == 0)
+			{
+				return 0;
+			}
+			return _samples.GroupBy(s => s.Round).Select(gr => gr.Sum(s => s.PowerW)).Average();
+		}
+	}
+
+	/// <summary>
+	/// r142-порт (VllmStudio): пик СУММЫ занятой VRAM по всем картам за один
+	/// момент сэмплирования (мульти-GPU: 4×61.5 ≈ 246 ГиБ, а не одна карта).
+	/// </summary>
+	public double PeakTotalVramGb()
+	{
+		lock (_lock)
+		{
+			if (_samples.Count == 0)
+			{
+				return 0;
+			}
+			return _samples.GroupBy(s => s.Round)
+				.Select(gr => gr.Sum(s => s.VramUsedGb))
+				.Max();
+		}
 	}
 
 	/// <summary>Aggregates captured samples into per-GPU snapshots.</summary>

@@ -490,7 +490,7 @@ public class BenchmarkCenterViewModel : ObservableObject
 			point.MtpAccepted = mtpAcc;
 			point.MtpGeneratedDraft = mtpGen;
 			point.MtpMeanLen = mtpLen;
-			AttachGpuToPoints(new[] { point }, sampler.Snapshot());
+			AttachGpuToPoints(new[] { point }, sampler.Snapshot(), sampler.PeakTotalVramGb(), sampler.AvgTotalPowerW(), sampler.PeakTotalPowerW());
 			MtpText = FormatMtp(mtpPercent, mtpAcc, mtpGen, mtpLen);
 			// Update the two big numbers on the monitoring card (spec §1: keep them).
 			_monitor.SetBenchmarkTps(point.GenerationTps, point.PrefillTps);
@@ -559,7 +559,7 @@ public class BenchmarkCenterViewModel : ObservableObject
 					var point = isDepth
 						? await _runner.ServerDepthPointAsync(host, port, profile.Name, target, 256, PointCancellationToken())
 						: await _runner.ServerPrefillPointAsync(host, port, profile.Name, target, PointCancellationToken());
-					AttachGpuToPoints(new[] { point }, sampler.Snapshot());
+					AttachGpuToPoints(new[] { point }, sampler.Snapshot(), sampler.PeakTotalVramGb(), sampler.AvgTotalPowerW(), sampler.PeakTotalPowerW());
 					sampler.Reset();
 					run.Points.Add(point);
 					CurrentPoints.Add(point);
@@ -772,7 +772,7 @@ public class BenchmarkCenterViewModel : ObservableObject
 					Mean = pp?.Mean,
 					Median = pp?.Median
 				};
-				AttachGpuToPoints(new[] { point }, sampler.Snapshot());
+				AttachGpuToPoints(new[] { point }, sampler.Snapshot(), sampler.PeakTotalVramGb(), sampler.AvgTotalPowerW(), sampler.PeakTotalPowerW());
 				sampler.Reset();
 				run.Points.Add(point);
 				CurrentPoints.Add(point);
@@ -1170,15 +1170,21 @@ public class BenchmarkCenterViewModel : ObservableObject
 
 	// ==================== utils ====================
 
-	private static void AttachGpuToPoints(BenchmarkPoint[] points, List<BenchmarkGpuSnapshot> gpus)
+	private static void AttachGpuToPoints(BenchmarkPoint[] points, List<BenchmarkGpuSnapshot> gpus, double peakVramTotalGb = 0,
+		double powerAvgTotalW = 0, double powerPeakTotalW = 0)
 	{
 		if (gpus.Count == 0)
 		{
 			return;
 		}
-		double powerAvg = gpus.Where(g => g.PowerAvgW > 0).DefaultIfEmpty(new BenchmarkGpuSnapshot()).Average(g => g.PowerAvgW);
-		double powerPeak = gpus.Where(g => g.PowerPeakW > 0).DefaultIfEmpty(new BenchmarkGpuSnapshot()).Max(g => g.PowerPeakW);
-		double peakVram = gpus.Max(g => g.VramUsedPeakGb);
+		// r142-порт: мощность — СУММА по картам (средняя и пиковая).
+		double powerAvg = powerAvgTotalW > 0 ? powerAvgTotalW
+			: gpus.Where(g => g.PowerAvgW > 0).DefaultIfEmpty(new BenchmarkGpuSnapshot()).Average(g => g.PowerAvgW);
+		double powerPeak = powerPeakTotalW > 0 ? powerPeakTotalW
+			: gpus.Where(g => g.PowerPeakW > 0).DefaultIfEmpty(new BenchmarkGpuSnapshot()).Max(g => g.PowerPeakW);
+		// r142-порт: VRAM пик = сумма по всем картам в один момент; фолбэк на
+		// максимум одной карты, если сумма не передана (0).
+		double peakVram = peakVramTotalGb > 0 ? peakVramTotalGb : gpus.Max(g => g.VramUsedPeakGb);
 		foreach (var p in points)
 		{
 			p.PowerAvgW = powerAvg;

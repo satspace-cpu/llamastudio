@@ -208,15 +208,63 @@ public class ServerManager : IServerManager, IDisposable
 				string strictVersionPart = strictActiveVer.Split('|')[0];
 				string strictBuildPart = strictActiveVer.Split('|', 2)[1].ToLowerInvariant();
 				string? strictExpectedDir = null;
+				// r129: folder names are user-chosen and must NOT be a constraint.
+				// The version is known from detection of the actual binary — the
+				// installed-versions cache stores (version, buildType) read from the
+				// llama-server banner together with the real directory. Resolve from
+				// that map first; the folder-name template below is only a fallback
+				// for a stale/empty cache.
+				VersionInfo? strictCached = _settings.InstalledVersionsCache
+					.FirstOrDefault(v => string.Equals(v.Version, strictVersionPart, StringComparison.OrdinalIgnoreCase)
+						&& string.Equals(v.BuildType, strictBuildPart, StringComparison.OrdinalIgnoreCase));
+				if (strictCached == null)
+				{
+					strictCached = _settings.InstalledVersionsCache
+						.FirstOrDefault(v => string.Equals(v.Version, strictVersionPart, StringComparison.OrdinalIgnoreCase));
+				}
+				if (strictCached != null && Directory.Exists(strictCached.Directory)
+					&& File.Exists(Path.Combine(strictCached.Directory, "llama-server")))
+				{
+					strictExpectedDir = strictCached.Directory;
+					_log.Information($"Active version {strictActiveVer} -> folder {strictExpectedDir} (installed-versions cache)", "ServerManager");
+				}
+				if (strictExpectedDir != null)
+				{
+					// resolved from cache — skip folder-name guessing
+				}
+				else
+				{
+				int strictBestScore = -1;
 				foreach (string sub in Directory.GetDirectories(strictBaseDir))
 				{
 					string name = Path.GetFileName(sub);
-					if (name.StartsWith(strictVersionPart + "-" + strictBuildPart, StringComparison.OrdinalIgnoreCase)
-						&& File.Exists(Path.Combine(sub, "llama-server")))
+					if (!File.Exists(Path.Combine(sub, "llama-server")))
 					{
-						strictExpectedDir = sub;
-						break;
+						continue;
 					}
+					// r128: folder names do not always follow the "<version>-<buildType>"
+					// pattern — rich names ("b11036-glm53-unsloth-cuda12x-local-sm80-nccl",
+					// "b1131801-cmp170hx-...") and cafe ("cafe-main" -> "cafe-llama-...")
+					// never matched the strict prefix, so switching to such a build fell
+					// back to the stale configured directory and the new version could
+					// not be launched. Match by the version part (full name or
+					// "<version>-" prefix) and prefer the candidate whose name also
+					// contains the build type (e.g. "cuda12x").
+					bool nameMatches = name.Equals(strictVersionPart, StringComparison.OrdinalIgnoreCase)
+						|| name.StartsWith(strictVersionPart + "-", StringComparison.OrdinalIgnoreCase)
+						|| (strictVersionPart.Equals("cafe-main", StringComparison.OrdinalIgnoreCase)
+							&& name.StartsWith("cafe-llama-", StringComparison.OrdinalIgnoreCase));
+					if (!nameMatches)
+					{
+						continue;
+					}
+					int score = name.Contains(strictBuildPart, StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+					if (score > strictBestScore)
+					{
+						strictBestScore = score;
+						strictExpectedDir = sub;
+					}
+				}
 				}
 				if (strictExpectedDir != null)
 				{
@@ -893,6 +941,8 @@ public class ServerManager : IServerManager, IDisposable
 			}
 			string metricsText = await httpResponseMessage.Content.ReadAsStringAsync();
 			double totalBytes = 0.0;
+			// r132: cumulative token counters seen in this /metrics pass (NaN = absent).
+			double promptTotal = double.NaN, generatedTotal = double.NaN;
 			string[] lines = metricsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 			foreach (string line in lines)
 			{
@@ -905,12 +955,31 @@ public class ServerManager : IServerManager, IDisposable
 				{
 					string metricName = fields[0];
 					string metricValue = fields[1];
+					// r132: token totals — feed the per-day stats store. Counter is
+					// cumulative since server start; the store diffs and handles the
+					// reset when a new server starts. Names are matched on the part
+					// before the label block, so llama:prompt_tokens_total{model=..}
+					// also matches. "tokens_predicted_total" is the generation counter.
+					{
+						int brace = metricName.IndexOf('{');
+						string bare = (brace >= 0 ? metricName.Substring(0, brace) : metricName);
+						if (double.TryParse(metricValue, CultureInfo.InvariantCulture, out var tv))
+						{
+							if (bare.EndsWith("prompt_tokens_total", StringComparison.Ordinal))
+								promptTotal = tv;
+							else if (bare.EndsWith("tokens_predicted_total", StringComparison.Ordinal)
+								|| bare.EndsWith("generated_tokens_total", StringComparison.Ordinal))
+								generatedTotal = tv;
+						}
+					}
 					if ((metricName.Contains("kv_cache_used") || metricName.Contains("gpu_buffer_used") || metricName.Contains("gpu_split_buffer_used")) && double.TryParse(metricValue, CultureInfo.InvariantCulture, out var parsedValue))
 					{
 						totalBytes += parsedValue;
 					}
 				}
 			}
+			// r132: суточная статистика токенов (передано/получено) — из тех же счётчиков.
+			TokenStatsStore.Instance.FeedCounters(promptTotal, generatedTotal);
 			return totalBytes / 1073741824.0;
 		}
 		catch

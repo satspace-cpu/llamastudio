@@ -387,6 +387,7 @@ public class MonitoringViewModel : ObservableObject, IDisposable
 
 	public string GpuTempLabel => _loc.T("mon.gpu_temp");
 
+
 	public string GpuMemTempLabel => _loc.T("mon.mem_temperature");
 
 	public string PowerLabel => _loc.T("mon.power");

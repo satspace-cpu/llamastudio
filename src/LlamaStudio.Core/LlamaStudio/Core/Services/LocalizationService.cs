@@ -824,7 +824,12 @@ public class LocalizationService : ILocalizationService
 		{
 			["en"] = "GPU Memory Temp",
 			["ru"] = "Темп. памяти GPU"
+		},		["mon.mem_temperature"] = new Dictionary<string, string>
+		{
+			["en"] = "GPU Memory Temp",
+			["ru"] = "Темп. памяти GPU"
 		},
+
 		["mon.power"] = new Dictionary<string, string>
 		{
 			["en"] = "Power",
@@ -1254,7 +1259,12 @@ public class LocalizationService : ILocalizationService
 		{
 			["en"] = "GPU Memory Temperature",
 			["ru"] = "Температура памяти GPU"
+		},		["dash.mem_temperature"] = new Dictionary<string, string>
+		{
+			["en"] = "GPU Memory Temperature",
+			["ru"] = "Температура памяти GPU"
 		},
+
 		["dash.profile"] = new Dictionary<string, string>
 		{
 			["en"] = "Profile",
